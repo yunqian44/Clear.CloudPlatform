@@ -1,137 +1,82 @@
-﻿@*
-    For more information on enabling MVC for empty projects, visit https://go.microsoft.com/fwlink/?LinkID=397860
-*@
+@model IReadOnlyList<Clear.CloudPlatform.WebUI.Models.ToolDownloadItem>
 @{
+    Layout = null;
 }
-<div id="body" class="active">
-            <!-- navbar navigation component -->
-            <nav class="navbar navbar-expand-lg navbar-white bg-white">
-                <button type="button" id="sidebarCollapse" class="btn btn-light">
-                    <i class="fas fa-bars"></i><span></span>
-                </button>
-                <div class="collapse navbar-collapse" id="navbarSupportedContent">
-                    <ul class="nav navbar-nav ms-auto">
-                        <li class="nav-item dropdown">
-                            <div class="nav-dropdown">
-                                <a href="#" id="nav1" class="nav-item nav-link dropdown-toggle text-secondary" data-bs-toggle="dropdown" aria-expanded="false">
-                                    <i class="fas fa-link"></i> <span>Quick Links</span> <i style="font-size: .8em;" class="fas fa-caret-down"></i>
-                                </a>
-                                <div class="dropdown-menu dropdown-menu-end nav-link-menu" aria-labelledby="nav1">
-                                    <ul class="nav-list">
-                                        <li><a href="" class="dropdown-item"><i class="fas fa-list"></i> Access Logs</a></li>
-                                        <div class="dropdown-divider"></div>
-                                        <li><a href="" class="dropdown-item"><i class="fas fa-database"></i> Back ups</a></li>
-                                        <div class="dropdown-divider"></div>
-                                        <li><a href="" class="dropdown-item"><i class="fas fa-cloud-download-alt"></i> Updates</a></li>
-                                        <div class="dropdown-divider"></div>
-                                        <li><a href="" class="dropdown-item"><i class="fas fa-user-shield"></i> Roles</a></li>
-                                    </ul>
-                                </div>
-                            </div>
-                        </li>
-                        <li class="nav-item dropdown">
-                            <div class="nav-dropdown">
-                                <a href="#" id="nav2" class="nav-item nav-link dropdown-toggle text-secondary" data-bs-toggle="dropdown" aria-expanded="false">
-                                    <i class="fas fa-user"></i> <span>John Doe</span> <i style="font-size: .8em;" class="fas fa-caret-down"></i>
-                                </a>
-                                <div class="dropdown-menu dropdown-menu-end nav-link-menu">
-                                    <ul class="nav-list">
-                                        <li><a href="" class="dropdown-item"><i class="fas fa-address-card"></i> Profile</a></li>
-                                        <li><a href="" class="dropdown-item"><i class="fas fa-envelope"></i> Messages</a></li>
-                                        <li><a href="" class="dropdown-item"><i class="fas fa-cog"></i> Settings</a></li>
-                                        <div class="dropdown-divider"></div>
-                                        <li><a href="" class="dropdown-item"><i class="fas fa-sign-out-alt"></i> Logout</a></li>
-                                    </ul>
-                                </div>
-                            </div>
-                        </li>
-                    </ul>
-                </div>
-            </nav>
-            <!-- end of navbar navigation -->
-            <div class="content">
-                <div class="container">
-                    <div class="row">
-                        <div class="col-md-12 page-header">
-                            <div class="page-pretitle">Overview</div>
-                            <h2 class="page-title">Dashboard</h2>
-                        </div>
-                    </div>
-                    <div class="row">
-                        <div class="col-md-12">
-                            <div class="card">
-                                <div class="content">
-                                    <div class="head">
-                                        <h5 class="mb-0">Most Visited Pages</h5>
-                                        <p class="text-muted">Current year website visitor data</p>
+@functions {
+    private static string FormatSize(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024 * 1024) return $"{bytes / 1024d:0.#} KiB";
+        if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024d * 1024):0.#} MiB";
+        return $"{bytes / (1024d * 1024 * 1024):0.#} GiB";
+    }
+}
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>工具下载 · Clear.CloudPlatform</title>
+    <link rel="stylesheet" href="~/assets/vendor/fontawesome/css/fontawesome.min.css" />
+    <link rel="stylesheet" href="~/assets/vendor/fontawesome/css/solid.min.css" />
+    <link rel="stylesheet" href="~/css/downloads.css" asp-append-version="true" />
+</head>
+<body>
+    <header class="masthead">
+        <div class="container">
+            <a class="brand" asp-controller="Home" asp-action="Index" aria-label="Clear.CloudPlatform 首页">
+                <span class="brand-mark" aria-hidden="true"><i class="fas fa-layer-group"></i></span>
+                Clear.CloudPlatform
+            </a>
+        </div>
+    </header>
+    <main class="container">
+        <div class="catalog-heading">
+            <h1>工具下载</h1>
+            <span class="release-count">共 <strong>@Model.Count</strong> 个版本</span>
+        </div>
+        @if (Model.Count == 0)
+        {
+            <p class="empty-state">暂无可下载的工具。</p>
+        }
+        else
+        {
+            <div class="catalog">
+                <table aria-label="可下载的工具版本">
+                    <thead>
+                        <tr>
+                            <th scope="col">工具名称</th>
+                            <th scope="col">版本</th>
+                            <th scope="col">文件大小</th>
+                            <th scope="col" class="action">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var tool in Model)
+                        {
+                            <tr>
+                                <th scope="row" class="tool">
+                                    <div class="tool-info">
+                                        <span class="file-icon" aria-hidden="true"><i class="fas fa-file-alt"></i></span>
+                                        <div class="tool-labels">
+                                            <span class="tool-name">@tool.Name</span>
+                                            <span class="file-name">@tool.FileName</span>
+                                        </div>
                                     </div>
-                                    <div class="canvas-wrapper">
-                                        <table class="table table-striped">
-                                            <thead class="success">
-                                                <tr>
-                                                    <th>Tools Name</th>
-                                                    <th>Downloads</th>
-                                                    <th class="text-end">Visitors</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                <tr>
-                                                    <td>/about.html <a href="#"><i class="fas fa-link blue"></i></a></td>
-                                                    <td >340</td>
-                                                    <td class="text-end">8,340</td>
-                                                </tr>
-                                                <tr>
-                                                    <td>/special-promo.html <a href="#"><i class="fas fa-link blue"></i></a></td>
-                                                     <td >340</td>
-                                                    <td class="text-end">7,280</td>
-                                                </tr>
-                                                <tr>
-                                                    <td>/products.html <a href="#"><i class="fas fa-link blue"></i></a></td>
-                                                     <td >340</td>
-                                                    <td class="text-end">6,210</td>
-                                                </tr>
-                                                <tr>
-                                                    <td>/documentation.html <a href="#"><i class="fas fa-link blue"></i></a></td>
-                                                     <td >340</td>
-                                                    <td class="text-end">5,176</td>
-                                                </tr>
-                                                <tr>
-                                                    <td>/customer-support.html <a href="#"><i class="fas fa-link blue"></i></a></td>
-                                                     <td >340</td>
-                                                    <td class="text-end">4,276</td>
-                                                </tr>
-                                                <tr>
-                                                    <td>/index.html <a href="#"><i class="fas fa-link blue"></i></a></td>
-                                                     <td >340</td>
-                                                    <td class="text-end">3,176</td>
-                                                </tr>
-                                                <tr>
-                                                    <td>/products-pricing.html <a href="#"><i class="fas fa-link blue"></i></a></td>
-                                                     <td >340</td>
-                                                    <td class="text-end">2,176</td>
-                                                </tr>
-                                                <tr>
-                                                    <td>/product-features.html <a href="#"><i class="fas fa-link blue"></i></a></td>
-                                                     <td >340</td>
-                                                    <td class="text-end">1,886</td>
-                                                </tr>
-                                                <tr>
-                                                    <td>/contact-us.html <a href="#"><i class="fas fa-link blue"></i></a></td>
-                                                     <td >340</td>
-                                                    <td class="text-end">1,509</td>
-                                                </tr>
-                                                <tr>
-                                                    <td>/terms-and-condition.html <a href="#"><i class="fas fa-link blue"></i></a></td>
-                                                     <td >340</td>
-                                                    <td class="text-end">1,100</td>
-                                                </tr>
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+                                </th>
+                                <td class="version-cell"><span class="mobile-label">版本</span><span class="version">@tool.Version</span></td>
+                                <td class="size-cell"><span class="mobile-label">文件大小</span>@FormatSize(tool.SizeBytes)</td>
+                                <td class="action">
+                                    <a class="download" href="@tool.Url" download="@tool.FileName" aria-label="下载 @tool.Name @tool.Version">
+                                        <i class="fas fa-download" aria-hidden="true"></i>下载
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
             </div>
-</div>
+        }
+    </main>
+</body>
+</html>

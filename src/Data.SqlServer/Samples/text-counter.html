@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>文本统计工具</title>
+  <style>
+    :root { font: 16px/1.6 system-ui, sans-serif; color: #172c35; background: #f5f7f8; }
+    main { max-width: 42rem; margin: 4rem auto; padding: 0 1rem; }
+    h1 { margin-bottom: 1.5rem; }
+    label { display: block; margin-bottom: .5rem; }
+    textarea { box-sizing: border-box; width: 100%; resize: vertical; padding: .75rem; border: 1px solid #869da5; border-radius: .3rem; font: inherit; }
+    p { display: flex; gap: 2rem; }
+    output { font-weight: 700; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>文本统计工具</h1>
+    <label for="text">输入或粘贴文本</label>
+    <textarea id="text" rows="8" autofocus></textarea>
+    <p>
+      <span>字符数 <output id="characters" for="text">0</output></span>
+      <span>行数 <output id="lines" for="text">0</output></span>
+    </p>
+  </main>
+  <script>
+    const text = document.getElementById("text");
+    function updateCounts() {
+      const value = text.value;
+      document.getElementById("characters").value = Array.from(value).length;
+      document.getElementById("lines").value = value ? value.split("\n").length : 0;
+    }
+    text.addEventListener("input", updateCounts);
+    updateCounts();
+  </script>
+</body>
+</html>

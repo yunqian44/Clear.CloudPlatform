@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <Folder Include="Configurations\" />
+    <EmbeddedResource Include="Samples\text-counter.html" LogicalName="Clear.CloudPlatform.Samples.text-counter.html" />
   </ItemGroup>
 
   <ItemGroup>

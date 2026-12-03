@@ -21,6 +21,7 @@ public class ToolsBlockDbContext : DbContext
 
     public virtual DbSet<MenuEntity> Menu { get; set; }
     public virtual DbSet<SubMenuEntity> SubMenu { get; set; }
+    public DbSet<ToolRelease> ToolReleases => Set<ToolRelease>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

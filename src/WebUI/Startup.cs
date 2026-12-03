@@ -31,7 +31,6 @@ public class Startup
     // This method gets called by the runtime. Use this method to add services to the container.
     public void ConfigureServices(IServiceCollection services)
     {
-        services.AddSingleton(new Appsettings(Env.ContentRootPath));
         //services.AddApplication();
         //services.AddInfrastructure(Configuration);
 
@@ -43,7 +42,8 @@ public class Startup
 
         services.AddToolsAuthenticaton(Configuration);
 
-        services.AddSqlServerStorage(Appsettings.app("ConnectionStrings", "ToolBlockDatabase"));
+        services.AddSqlServerStorage(Configuration.GetConnectionString("ToolBlockDatabase")
+            ?? throw new InvalidOperationException("ConnectionStrings:ToolBlockDatabase is required."));
 
         //services.AddSingleton<ICurrentUserService, CurrentUserService>();
 
@@ -87,10 +87,6 @@ public class Startup
         app.UseHealthChecks("/health");
         app.UseHttpsRedirection();
         app.UseStaticFiles();
-        if (!env.IsDevelopment())
-        {
-            app.UseSpaStaticFiles();
-        }
 
        
 
