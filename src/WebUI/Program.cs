@@ -26,7 +26,9 @@ public class Program
     public static IHostBuilder CreateHostBuilder(string[] args) =>
         Host.CreateDefaultBuilder(args)
             .ConfigureWebHostDefaults(webBuilder =>
-                webBuilder
-            .UseUrls("http://*:9005")
-            .UseStartup<Startup>());
+            {
+                if (string.IsNullOrWhiteSpace(webBuilder.GetSetting(WebHostDefaults.ServerUrlsKey)))
+                    webBuilder.UseUrls("http://localhost:9005");
+                webBuilder.UseStartup<Startup>();
+            });
 }

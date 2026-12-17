@@ -1,143 +1,97 @@
-using System.Data;
-using Clear.CloudPlatform.Application;
-using Clear.CloudPlatform.Application.Common.Interfaces;
 using Clear.CloudPlatform.Auth;
-using Clear.CloudPlatform.Data;
-using Clear.CloudPlatform.Data.Infrastructure;
 using Clear.CloudPlatform.Data.SqlServer;
-using Clear.CloudPlatform.Data.SqlServer.Infrastructure;
-using Clear.CloudPlatform.Infrastructure;
-using Clear.CloudPlatform.Infrastructure.Common;
-using Clear.CloudPlatform.Infrastructure.Persistence;
+using Clear.CloudPlatform.WebUI.Controllers;
 using Clear.CloudPlatform.WebUI.Filters;
 using Clear.CloudPlatform.WebUI.Services;
 using FluentValidation.AspNetCore;
 using MediatR;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Mvc.ApplicationModels;
+
 namespace Clear.CloudPlatform.WebUI;
 
-public class Startup
+public class Startup(IConfiguration configuration)
 {
-    public Startup(IConfiguration configuration, IWebHostEnvironment env)
+    private readonly bool _useAzure = configuration["ToolStorage:Provider"] switch
     {
-        Configuration = configuration;
-        Env = env;
-    }
+        "AzureStorage" => true,
+        null or "SqlServer" => false,
+        _ => throw new InvalidOperationException("ToolStorage:Provider must be AzureStorage or SqlServer.")
+    };
 
-    public IConfiguration Configuration { get; }
-    public IWebHostEnvironment Env { get; }
-
-    // This method gets called by the runtime. Use this method to add services to the container.
     public void ConfigureServices(IServiceCollection services)
     {
-        //services.AddApplication();
-        //services.AddInfrastructure(Configuration);
+        if (_useAzure)
+        {
+            AzureToolStorage.Register(services, configuration);
+        }
+        else
+        {
+            services.AddSqlServerStorage(configuration.GetConnectionString("ToolBlockDatabase")
+                ?? throw new InvalidOperationException("ConnectionStrings:ToolBlockDatabase is required."));
+            services.AddScoped<IToolDownloadCatalog, SqlToolDownloadCatalog>();
+            services.AddHealthChecks().AddDbContextCheck<SqlServerDbContext>();
+        }
 
-        //services.AddDatabaseDeveloperPageExceptionFilter();
-
-        //AppDomain.CurrentDomain.Load("Clear.CloudPlatform.Application");
-
-        services.AddMediatR(typeof(Startup));
-
-        services.AddToolsAuthenticaton(Configuration);
-
-        services.AddSqlServerStorage(Configuration.GetConnectionString("ToolBlockDatabase")
-            ?? throw new InvalidOperationException("ConnectionStrings:ToolBlockDatabase is required."));
-
-        //services.AddSingleton<ICurrentUserService, CurrentUserService>();
+        var useIdentity = !_useAzure && !string.IsNullOrWhiteSpace(configuration["Authentication:AzureAd:ClientId"]);
+        if (useIdentity)
+        {
+            services.AddMediatR(typeof(Startup));
+            services.AddToolsAuthenticaton(configuration);
+        }
+        else
+        {
+            services.AddAuthentication();
+        }
 
         services.AddHttpContextAccessor();
-
-        services.AddHealthChecks()
-            .AddDbContextCheck<ApplicationDbContext>();
-
         services.AddControllersWithViews(options =>
-            options.Filters.Add<ApiExceptionFilterAttribute>())
-                .AddFluentValidation(x => x.AutomaticValidationEnabled = false);
-
+        {
+            options.Filters.Add<ApiExceptionFilterAttribute>();
+            if (!useIdentity) options.Conventions.Add(new DownloadControllersOnly());
+        }).AddFluentValidation(options => options.AutomaticValidationEnabled = false);
         services.AddRazorPages();
-
-        // Customise default API behaviour
-        //services.Configure<ApiBehaviorOptions>(options => 
-            //options.SuppressModelStateInvalidFilter = true);
-
-        // In production, the Angular files will be served from this directory
-        //services.AddSpaStaticFiles(configuration => 
-           // configuration.RootPath = "ClientApp/dist");
-
-        
     }
 
-    // This method gets called by the runtime. Use this method to configure the HTTP request pipeline.
     public void Configure(IApplicationBuilder app, IWebHostEnvironment env)
     {
         if (env.IsDevelopment())
         {
             app.UseDeveloperExceptionPage();
-            app.UseMigrationsEndPoint();
         }
         else
         {
             app.UseExceptionHandler("/Error");
-            // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
             app.UseHsts();
         }
 
         app.UseHealthChecks("/health");
         app.UseHttpsRedirection();
         app.UseStaticFiles();
-
-       
-
         app.UseRouting();
-
         app.UseAuthentication();
-        //app.UseIdentityServer();
         app.UseAuthorization();
-        switch (Program.InitResult)
+        app.UseEndpoints(endpoints =>
         {
-            case StartupInitResult.DatabaseConnectionFail:
-                app.UseEndpoints(endpoints =>
-                {
-                    endpoints.MapGet("/", () => 
-                        "Database connection test failed, please check your connection string and firewall settings"
-                    );
-                    endpoints.MapRazorPages();
-                });
+            endpoints.MapRazorPages();
+            if (Program.InitResult != StartupInitResult.None)
+            {
+                endpoints.MapGet("/", () => Results.Problem("Tool database initialization failed.", statusCode: 503));
                 return;
-            case StartupInitResult.DatabaseSetupFail:
-                app.UseEndpoints(endpoints =>
-                {
-                    endpoints.MapGet("/", () =>"Database setup failed, please check error log"
-                    );
-                    endpoints.MapRazorPages();
-                });
-                return;
-            default:
-                app.UseEndpoints(endpoints =>
-                {
-                    endpoints.MapControllerRoute(
-                        name: "default",
-                        pattern: "{controller=home}/{action=Index}/{id?}");
-                    endpoints.MapRazorPages();
-                });
-                return;
+            }
+            endpoints.MapControllerRoute("default", "{controller=home}/{action=Index}/{id?}");
+        });
+    }
+
+    private sealed class DownloadControllersOnly : IApplicationModelConvention
+    {
+        public void Apply(ApplicationModel application)
+        {
+            foreach (var controller in application.Controllers.ToArray())
+            {
+                var type = controller.ControllerType.AsType();
+                if (type != typeof(HomeController) && type != typeof(AttachmentController))
+                    application.Controllers.Remove(controller);
+            }
         }
-        
-
-        //app.UseSpa(spa =>
-        //{
-        //        // To learn more about options for serving an Angular SPA from ASP.NET Core,
-        //        // see https://go.microsoft.com/fwlink/?linkid=864501
-
-        //        spa.Options.SourcePath = "ClientApp";
-
-        //    if (env.IsDevelopment())
-        //    {
-        //            //spa.UseAngularCliServer(npmScript: "start");
-        //            spa.UseProxyToSpaDevelopmentServer(Configuration["SpaBaseUrl"] ?? "http://localhost:4200");
-        //    }
-        //});
     }
 }

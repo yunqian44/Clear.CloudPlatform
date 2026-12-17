@@ -8,7 +8,8 @@ public static class WebApplicationExtensions
     {
         using var scope = host.Services.CreateScope();
         var services = scope.ServiceProvider;
-        var context = services.GetRequiredService<SqlServerDbContext>();
+        var context = services.GetService<SqlServerDbContext>();
+        if (context is null) return StartupInitResult.None;
         try
         {
             var environment = services.GetRequiredService<IWebHostEnvironment>();

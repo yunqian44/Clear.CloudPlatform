@@ -1,0 +1,90 @@
+@model ToolDownloadItem
+@functions {
+    private static string FormatSize(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024 * 1024) return $"{bytes / 1024d:0.#} KiB";
+        if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024d * 1024):0.#} MiB";
+        return $"{bytes / (1024d * 1024 * 1024):0.#} GiB";
+    }
+}
+@{
+    var extension = System.IO.Path.GetExtension(Model.FileName).ToLowerInvariant();
+    var downloadLabel = extension switch { ".apk" => "下载 APK", ".ipa" => "下载 IPA", _ => "下载" };
+    var icon = Model.Platform?.ToLowerInvariant() switch
+    {
+        "ios" => "fab fa-apple",
+        "android" => "fab fa-android",
+        "windows" => "fab fa-windows",
+        "web" => "fas fa-globe",
+        _ => "fas fa-file-alt"
+    };
+    var hasNotes = !string.IsNullOrWhiteSpace(Model.ReleaseNotes);
+    var hasHash = !string.IsNullOrWhiteSpace(Model.Sha256);
+}
+<section class="release">
+    <div class="release-grid">
+        <div class="tool-info">
+            <span class="file-icon" aria-hidden="true"><i class="@icon"></i></span>
+            <div class="tool-labels">
+                <h2>@Model.Name</h2>
+                <span class="file-name">@Model.FileName</span>
+                @if (extension == ".ipa" && Model.IsSigned != true)
+                {
+                    <span class="signing">@(Model.IsSigned == false ? "未签名，安装前需签名" : "安装前请确认签名")</span>
+                }
+                else if (extension == ".apk" && Model.IsSigned == false)
+                {
+                    <span class="signing">未签名，安装前需签名</span>
+                }
+            </div>
+        </div>
+        <div class="platform">@(string.IsNullOrWhiteSpace(Model.Platform) ? "其他" : Model.Platform)</div>
+        <div class="version-cell">
+            <span class="version">@Model.Version</span>
+            @if (Model.BuildNumber > 0)
+            {
+                <span class="build">Build @Model.BuildNumber</span>
+            }
+        </div>
+        <div class="size-cell">@FormatSize(Model.SizeBytes)</div>
+        <div class="date-cell">
+            @if (Model.PublishedAt is DateTimeOffset published)
+            {
+                <time datetime="@published.ToString("O")">@published.UtcDateTime.ToString("yyyy-MM-dd")</time>
+            }
+            else
+            {
+                <span aria-label="发布日期未知">—</span>
+            }
+        </div>
+        <div class="actions">
+            <button type="button" class="copy" data-url="@Model.Url" aria-label="复制 @Model.Name @Model.Version 下载链接" title="复制下载链接" hidden>
+                <i class="fas fa-link" aria-hidden="true"></i>
+            </button>
+            <a class="download" href="@Model.Url" download="@Model.FileName" aria-label="@downloadLabel @Model.Name @Model.Version">
+                <i class="fas fa-download" aria-hidden="true"></i>@downloadLabel
+            </a>
+        </div>
+    </div>
+    @if (hasNotes || hasHash)
+    {
+        <details class="metadata">
+            <summary>@(hasNotes && hasHash ? "更新说明与文件校验" : hasNotes ? "更新说明" : "文件校验")</summary>
+            @if (hasNotes)
+            {
+                <p class="notes">@Model.ReleaseNotes</p>
+            }
+            @if (hasHash)
+            {
+                <div class="checksum">
+                    <span>SHA-256</span>
+                    <code>@Model.Sha256</code>
+                    <button type="button" class="copy" data-hash="@Model.Sha256" aria-label="复制 SHA-256" title="复制 SHA-256" hidden>
+                        <i class="far fa-copy" aria-hidden="true"></i>
+                    </button>
+                </div>
+            }
+        </details>
+    }
+</section>

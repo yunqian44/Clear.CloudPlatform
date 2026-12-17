@@ -5,12 +5,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Clear.CloudPlatform.WebUI.Services;
 
-public static class ToolDownloadCatalog
+internal sealed class SqlToolDownloadCatalog(SqlServerDbContext database) : IToolDownloadCatalog
 {
-    public const string DownloadRoute = "DownloadToolRelease";
-
-    public static async Task<IReadOnlyList<ToolDownloadItem>> ListAsync(
-        SqlServerDbContext database, IUrlHelper url, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ToolDownloadItem>> ListAsync(IUrlHelper url, CancellationToken cancellationToken)
     {
         var releases = await database.ToolReleases.AsNoTracking()
             .OrderBy(tool => tool.Name)
@@ -21,6 +18,23 @@ public static class ToolDownloadCatalog
 
         return releases.Select(tool => new ToolDownloadItem(
             tool.Id, tool.Name, tool.Version, tool.FileName, tool.SizeBytes,
-            url.RouteUrl(DownloadRoute, new { id = tool.Id })!)).ToList();
+            url.RouteUrl("DownloadToolRelease", new { id = tool.Id })!, tool.Name)).ToList();
+    }
+
+    public async Task<IActionResult> DownloadAsync(string? toolKey, string id, CancellationToken cancellationToken)
+    {
+        if (toolKey != null || !Guid.TryParse(id, out var toolId)) return new NotFoundResult();
+
+        var file = await database.ToolReleases.AsNoTracking()
+            .Where(tool => tool.Id == toolId)
+            .Select(tool => new { tool.FileName, tool.Content })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (file == null) return new NotFoundResult();
+        return new FileContentResult(file.Content, "application/octet-stream")
+        {
+            FileDownloadName = file.FileName,
+            EnableRangeProcessing = true
+        };
     }
 }

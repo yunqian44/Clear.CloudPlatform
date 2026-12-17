@@ -1,15 +1,25 @@
-@model IReadOnlyList<Clear.CloudPlatform.WebUI.Models.ToolDownloadItem>
+@model IReadOnlyList<ToolDownloadItem>
 @{
     Layout = null;
-}
-@functions {
-    private static string FormatSize(long bytes)
-    {
-        if (bytes < 1024) return $"{bytes} B";
-        if (bytes < 1024 * 1024) return $"{bytes / 1024d:0.#} KiB";
-        if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024d * 1024):0.#} MiB";
-        return $"{bytes / (1024d * 1024 * 1024):0.#} GiB";
-    }
+    var groups = Model
+        .GroupBy(item => new
+        {
+            Key = string.IsNullOrWhiteSpace(item.ToolKey) ? item.Name : item.ToolKey,
+            Platform = string.IsNullOrWhiteSpace(item.Platform) ? "其他" : item.Platform
+        })
+        .Select(group => new
+        {
+            group.Key.Key,
+            group.Key.Platform,
+            Releases = group.OrderByDescending(item => item.BuildNumber)
+                .ThenByDescending(item => item.PublishedAt)
+                .ThenByDescending(item => item.Version)
+                .ToList()
+        })
+        .OrderBy(group => group.Releases[0].Name)
+        .ThenBy(group => group.Platform)
+        .ToList();
+    var platforms = groups.Select(group => group.Platform).Distinct().OrderBy(name => name);
 }
 <!doctype html>
 <html lang="zh-CN">
@@ -17,9 +27,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>工具下载 · Clear.CloudPlatform</title>
-    <link rel="stylesheet" href="~/assets/vendor/fontawesome/css/fontawesome.min.css" />
-    <link rel="stylesheet" href="~/assets/vendor/fontawesome/css/solid.min.css" />
+    <link rel="stylesheet" href="~/assets/vendor/fontawesome/css/all.min.css" />
     <link rel="stylesheet" href="~/css/downloads.css" asp-append-version="true" />
+    <script defer src="~/js/downloads.js" asp-append-version="true"></script>
 </head>
 <body>
     <header class="masthead">
@@ -33,49 +43,62 @@
     <main class="container">
         <div class="catalog-heading">
             <h1>工具下载</h1>
-            <span class="release-count">共 <strong>@Model.Count</strong> 个版本</span>
+            @if (groups.Count > 0)
+            {
+                <label class="search" hidden>
+                    <i class="fas fa-search" aria-hidden="true"></i>
+                    <input type="search" aria-label="搜索工具名称" placeholder="搜索工具名称" />
+                </label>
+            }
         </div>
-        @if (Model.Count == 0)
+        @if (groups.Count == 0)
         {
             <p class="empty-state">暂无可下载的工具。</p>
         }
         else
         {
-            <div class="catalog">
-                <table aria-label="可下载的工具版本">
-                    <thead>
-                        <tr>
-                            <th scope="col">工具名称</th>
-                            <th scope="col">版本</th>
-                            <th scope="col">文件大小</th>
-                            <th scope="col" class="action">操作</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var tool in Model)
-                        {
-                            <tr>
-                                <th scope="row" class="tool">
-                                    <div class="tool-info">
-                                        <span class="file-icon" aria-hidden="true"><i class="fas fa-file-alt"></i></span>
-                                        <div class="tool-labels">
-                                            <span class="tool-name">@tool.Name</span>
-                                            <span class="file-name">@tool.FileName</span>
-                                        </div>
-                                    </div>
-                                </th>
-                                <td class="version-cell"><span class="mobile-label">版本</span><span class="version">@tool.Version</span></td>
-                                <td class="size-cell"><span class="mobile-label">文件大小</span>@FormatSize(tool.SizeBytes)</td>
-                                <td class="action">
-                                    <a class="download" href="@tool.Url" download="@tool.FileName" aria-label="下载 @tool.Name @tool.Version">
-                                        <i class="fas fa-download" aria-hidden="true"></i>下载
-                                    </a>
-                                </td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
+            <div class="toolbar" hidden>
+                <div class="platforms" role="group" aria-label="按平台筛选">
+                    <button type="button" data-platform="" aria-pressed="true">全部</button>
+                    @foreach (var platform in platforms)
+                    {
+                        <button type="button" data-platform="@platform" aria-pressed="false">@platform</button>
+                    }
+                </div>
+                <span class="release-count" role="status">共 @groups.Count 个下载项</span>
             </div>
+            <div class="catalog">
+                <div class="column-headings release-grid" aria-hidden="true">
+                    <span>工具名称</span>
+                    <span>平台</span>
+                    <span>版本</span>
+                    <span>文件大小</span>
+                    <span>发布日期</span>
+                    <span>操作</span>
+                </div>
+                @foreach (var group in groups)
+                {
+                    var latest = group.Releases[0];
+                    <article class="tool" data-name="@latest.Name @group.Key" data-platform="@group.Platform">
+                        <partial name="_Release" model="latest" />
+                        @if (group.Releases.Count > 1)
+                        {
+                            <details class="history">
+                                <summary>历史版本（@(group.Releases.Count - 1)）</summary>
+                                @foreach (var release in group.Releases.Skip(1))
+                                {
+                                    <partial name="_Release" model="release" />
+                                }
+                            </details>
+                        }
+                    </article>
+                }
+            </div>
+            <div class="empty-state" id="no-results" hidden>
+                <p>找不到符合条件的工具。</p>
+                <button type="button" id="clear-filters">清除筛选</button>
+            </div>
+            <div class="notice" role="status"></div>
         }
     </main>
 </body>
