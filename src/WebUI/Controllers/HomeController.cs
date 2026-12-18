@@ -7,12 +7,31 @@ using Microsoft.Net.Http.Headers;
 
 namespace Clear.CloudPlatform.WebUI.Controllers;
 
-public class HomeController(IToolDownloadCatalog catalog, AzureModelCatalog models) : Controller
+public class HomeController(IToolDownloadCatalog catalog, AzureModelCatalog models, ILogger<HomeController> logger) : Controller
 {
+    // Razor views are compiled into this assembly. Identical catalog rows can have different HTML after a deploy.
+    private static readonly Guid ViewBuild = typeof(HomeController).Assembly.ManifestModule.ModuleVersionId;
+
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
-        var listing = await catalog.ListAsync(Url, cancellationToken);
-        if (IsCurrent(listing, string.Empty)) return StatusCode(StatusCodes.Status304NotModified);
+        IReadOnlyList<ToolDownloadItem> listing;
+        var source = string.Empty;
+        try
+        {
+            listing = await catalog.ListAsync(Url, cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested &&
+            ex is Azure.RequestFailedException or Azure.Identity.AuthenticationFailedException or
+                HttpRequestException or IOException or InvalidDataException or JsonException or
+                OperationCanceledException or System.Data.Common.DbException)
+        {
+            // The independent model catalog must remain reachable even if the tool source fails.
+            logger.LogWarning("Tool listing unavailable ({Reason}). Keeping download navigation visible.", ex.GetType().Name);
+            Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            listing = [];
+            source = "unavailable";
+        }
+        if (IsCurrent(listing, source)) return StatusCode(StatusCodes.Status304NotModified);
         return View(listing);
     }
 
@@ -28,13 +47,15 @@ public class HomeController(IToolDownloadCatalog catalog, AzureModelCatalog mode
 
     private bool IsCurrent(object listing, string source)
     {
-        // Compare all visible releases, including replacements and removals, before rendering Razor.
-        var revision = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(listing)));
+        var revision = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            new { ViewBuild, PathBase = Request.PathBase.Value, Page = RouteData.Values["action"], listing })));
         var etag = new EntityTagHeaderValue($"\"{revision}\"", isWeak: true);
-        Response.GetTypedHeaders().ETag = etag;
-        Response.Headers.CacheControl = "no-cache";
+        // The open page sends its own If-None-Match. A browser navigation should always load the current HTML.
+        Response.Headers.CacheControl = "no-store";
         ViewData["Revision"] = revision;
         ViewData["CatalogSource"] = source;
+        if (Response.StatusCode != StatusCodes.Status200OK) return false;
+        Response.GetTypedHeaders().ETag = etag;
         return Request.GetTypedHeaders().IfNoneMatch?.Any(tag => tag.Compare(etag, useStrongComparison: false)) == true;
     }
 }

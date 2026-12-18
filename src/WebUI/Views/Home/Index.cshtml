@@ -23,7 +23,7 @@
         .ThenBy(group => group.Platform)
         .ToList();
     var platforms = groups.Select(group => group.Platform).Distinct().OrderBy(name => name);
-    var unavailable = isModelPage && ViewData["CatalogSource"] is "unavailable";
+    var unavailable = ViewData["CatalogSource"] is "unavailable";
     var hasItems = !unavailable && (models?.Count ?? groups.Count) > 0;
 }
 <!doctype html>
@@ -68,7 +68,7 @@
         }
         @if (unavailable)
         {
-            <p class="empty-state" role="status">模型列表暂时无法访问，稍后会自动重试。</p>
+            <p class="empty-state" role="status">@(subject)列表暂时无法访问，稍后会自动重试。</p>
         }
         else if (!hasItems)
         {

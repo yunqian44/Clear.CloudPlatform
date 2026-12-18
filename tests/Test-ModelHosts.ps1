@@ -22,8 +22,11 @@ function Start-ModelHost([string]$Directory, [string]$App) {
     $work = New-Item -ItemType Directory -Path (Join-Path $scratch.FullName $App)
     $start = [Diagnostics.ProcessStartInfo]::new($dotnet)
     $start.ArgumentList.Add($dll.FullName)
-    $start.ArgumentList.Add('--contentRoot')
-    $start.ArgumentList.Add($dll.DirectoryName)
+    # Exercise the standalone EXE's default root from an unrelated working directory.
+    if ($App -ne 'ToolDownload') {
+        $start.ArgumentList.Add('--contentRoot')
+        $start.ArgumentList.Add($dll.DirectoryName)
+    }
     $start.WorkingDirectory = $work.FullName
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
@@ -44,6 +47,9 @@ function Start-ModelHost([string]$Directory, [string]$App) {
     $envs['NO_PROXY'] = '127.0.0.1'
     $envs['ConnectionStrings__ToolBlockDatabase'] = 'OfflineSqlForbidden=true'
     $envs['ToolStorage__Provider'] = 'AzureStorage'
+    # Simulate an inaccessible tool table without contacting Azure or using local credentials.
+    $envs['ToolStorage__CatalogSource'] = 'Table'
+    $envs['AZURE_TOKEN_CREDENTIALS'] = 'EnvironmentCredential'
     $envs['ToolStorage__BlobEndpoint'] = $endpoint
     $envs['ModelStorage__BlobEndpoint'] = "$endpoint/devstoreaccount1"
 
@@ -87,7 +93,7 @@ function Send-ModelCatalog {
 }
 
 function Get-ModelPage($Site, [string]$Path, [int]$Expected = 200, [string]$ETag) {
-    if ($Path -notmatch '^/[^/\\]') { throw "$($Site.App) returned a non-local download link." }
+    if ($Path -ne '/' -and $Path -notmatch '^/[^/\\]') { throw "$($Site.App) returned a non-local download link." }
     $request = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Get, $Site.Origin + $Path)
     $response = $null
     try {
@@ -104,6 +110,7 @@ function Get-ModelPage($Site, [string]$Path, [int]$Expected = 200, [string]$ETag
         return @{
             Body = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
             ETag = [string]$response.Headers.ETag
+            NoStore = $response.Headers.CacheControl.NoStore
             Location = $response.Headers.Location
         }
     } finally {
@@ -114,7 +121,7 @@ function Get-ModelPage($Site, [string]$Path, [int]$Expected = 200, [string]$ETag
 
 function Assert-ModelChange($Site) {
     $page = Get-ModelPage $Site '/models' 200 $Site.ETag
-    if (!$page.ETag -or $page.ETag -ceq $Site.ETag -or
+    if (!$page.NoStore -or !$page.ETag -or $page.ETag -ceq $Site.ETag -or
         $page.Body -cnotmatch 'data-catalog-revision="([^"]+)"' -or $page.ETag -cne ('W/"' + $Matches[1] + '"')) {
         throw "$($Site.App) expected a changed model revision matching the page ETag."
     }
@@ -145,11 +152,20 @@ try {
     )
     $manifest = $null
     foreach ($site in $sites) {
+        $homePage = Get-ModelPage $site '/' 503
+        if (!$homePage.NoStore -or $homePage.ETag -or !$homePage.Body.Contains('href="/models"')) {
+            throw "$($site.App) did not preserve the model tab when the tool table was unavailable."
+        }
+        if (!(Get-ModelPage $site '/css/downloads.css').Body.Contains('.catalog-tabs') -or
+            !(Get-ModelPage $site '/js/downloads.js').Body.Contains('checkForUpdates')) {
+            throw "$($site.App) did not serve the linked download assets."
+        }
         $html = [Net.WebUtility]::HtmlDecode((Get-ModelPage $site '/models').Body)
         if (!$html.Contains('模型列表暂时无法访问') -or $html.Contains('class="model model-grid"')) {
             throw "$($site.App) did not distinguish a missing catalog from a valid empty list."
         }
     }
+    Write-Output 'PASS both hosts: linked static files and model navigation during a tool outage.'
     $manifest = '{"schema":1,"items":[]}'
     foreach ($site in $sites) {
         if (!(Assert-ModelChange $site).Contains('暂无可下载的模型')) { throw "$($site.App) missing empty model state." }

@@ -4,6 +4,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Clear.CloudPlatform.WebUI</RootNamespace>
+    <SharedWebRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', 'WebUI', 'wwwroot'))</SharedWebRoot>
   </PropertyGroup>
 
   <!-- Share the download UI and catalog without shipping the SQL/identity application or its settings. -->
@@ -28,4 +29,15 @@
     <Content Include="../WebUI/wwwroot/assets/vendor/fontawesome/LICENSE.md"
              Link="wwwroot/assets/vendor/fontawesome/LICENSE.md" />
   </ItemGroup>
+
+  <!-- Link controls the published URL. F5 also needs the physical root of the linked files. -->
+  <Target Name="ResolveLinkedDownloadAssets" AfterTargets="ResolveProjectStaticWebAssets">
+    <ItemGroup>
+      <StaticWebAsset Update="@(StaticWebAsset)"
+                      Condition="$([System.String]::Copy('%(StaticWebAsset.FullPath)').StartsWith('$(SharedWebRoot)'))">
+        <ContentRoot>$(SharedWebRoot)</ContentRoot>
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </StaticWebAsset>
+    </ItemGroup>
+  </Target>
 </Project>
