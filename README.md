@@ -3,6 +3,24 @@ Interface standardization platform
 
 ## 工具下载站
 
+### 模型下载
+
+见 [手动上传模型与部署说明](deploy/模型上传与部署.md)。访问 `/models` 或在下载中心切换到「模型下载」。网站匿名读取 `models/catalog/v1.json`，无需登录 Azure。Azure Function 每分钟核对一次 `models` 下的文件，同步私有表 `ModelDownloads` 和公开清单。工具的 GitHub Actions 工作流与此流程相互独立。
+
+同步服务仅需部署一次。以下命令面向云端维护者，使用有管理权限的 Azure CLI 登录，在目标订阅已存在 `rg-tools-download/toolsdownloadsa` 的前提下执行。新建时 `-ModelAccess Blob` 允许公开下载文件，脚本遇到权限不符合预期的已有容器会停止。部署使用托管身份，按用量计费。模型变更无需重复执行。
+
+```powershell
+Push-Location src/ModelCatalogFunction
+npm ci --ignore-scripts
+Pop-Location
+.\deploy\Initialize-ModelSync.ps1 -ModelAccess Blob -GrantCurrentUploader
+.\deploy\Publish-ModelSync.ps1
+```
+
+使用 Node.js 22 或更新版本运行 `node --test` 可验证同步逻辑。两个网站发布完成后，运行 `.\tests\Test-ModelHosts.ps1 -ToolDownloadPath <独立发布目录> -WebUIPath <WebUI发布目录>` 即可离线测试网站读取、ETag 和下载行为。
+
+### 工具下载
+
 独立项目 [src/ToolDownload](src/ToolDownload) 在本地 Windows 服务器上运行，使用 .NET 10。网站从 Azure Table 读取清单，按工具和平台展示最新版与历史版本。点击下载时，服务器复查上架状态并返回 HTTP 302，浏览器直接从 Blob 下载文件。网站无需安装 SQL Server，访客无需登录。
 
 以下命令从仓库根目录运行，构建需要 .NET 10 SDK。默认地址 [http://127.0.0.1:9005/](http://127.0.0.1:9005/) 仅供本机访问。Kestrel 和 IIS 同时运行时请使用不同端口。

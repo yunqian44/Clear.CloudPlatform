@@ -1,11 +1,9 @@
 using Clear.CloudPlatform.Auth;
 using Clear.CloudPlatform.Data.SqlServer;
-using Clear.CloudPlatform.WebUI.Controllers;
 using Clear.CloudPlatform.WebUI.Filters;
 using Clear.CloudPlatform.WebUI.Services;
 using FluentValidation.AspNetCore;
 using MediatR;
-using Microsoft.AspNetCore.Mvc.ApplicationModels;
 
 namespace Clear.CloudPlatform.WebUI;
 
@@ -20,6 +18,7 @@ public class Startup(IConfiguration configuration)
 
     public void ConfigureServices(IServiceCollection services)
     {
+        services.AddModelDownloads();
         if (_useAzure)
         {
             AzureToolStorage.Register(services, configuration);
@@ -80,18 +79,5 @@ public class Startup(IConfiguration configuration)
             }
             endpoints.MapControllerRoute("default", "{controller=home}/{action=Index}/{id?}");
         });
-    }
-
-    private sealed class DownloadControllersOnly : IApplicationModelConvention
-    {
-        public void Apply(ApplicationModel application)
-        {
-            foreach (var controller in application.Controllers.ToArray())
-            {
-                var type = controller.ControllerType.AsType();
-                if (type != typeof(HomeController) && type != typeof(AttachmentController))
-                    application.Controllers.Remove(controller);
-            }
-        }
     }
 }

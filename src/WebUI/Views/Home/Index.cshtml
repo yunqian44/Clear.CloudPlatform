@@ -1,7 +1,10 @@
 @model IReadOnlyList<ToolDownloadItem>
 @{
     Layout = null;
-    var groups = Model
+    var models = ViewData["Models"] as IReadOnlyList<ModelDownloadItem>;
+    var isModelPage = models != null;
+    var subject = isModelPage ? "模型" : "工具";
+    var groups = (Model ?? Array.Empty<ToolDownloadItem>())
         .GroupBy(item => new
         {
             Key = string.IsNullOrWhiteSpace(item.ToolKey) ? item.Name : item.ToolKey,
@@ -20,13 +23,15 @@
         .ThenBy(group => group.Platform)
         .ToList();
     var platforms = groups.Select(group => group.Platform).Distinct().OrderBy(name => name);
+    var unavailable = isModelPage && ViewData["CatalogSource"] is "unavailable";
+    var hasItems = !unavailable && (models?.Count ?? groups.Count) > 0;
 }
 <!doctype html>
 <html lang="zh-CN">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>工具下载 · Clear.CloudPlatform</title>
+    <title>@(subject)下载 · Clear.CloudPlatform</title>
     <link rel="stylesheet" href="~/assets/vendor/fontawesome/css/all.min.css" />
     <link rel="stylesheet" href="~/css/downloads.css" asp-append-version="true" />
     <script defer src="~/js/downloads.js" asp-append-version="true"></script>
@@ -40,20 +45,62 @@
             </a>
         </div>
     </header>
-    <main class="container">
+    <main class="container" data-catalog-revision="@ViewData["Revision"]">
         <div class="catalog-heading">
-            <h1>工具下载</h1>
-            @if (groups.Count > 0)
-            {
-                <label class="search" hidden>
-                    <i class="fas fa-search" aria-hidden="true"></i>
-                    <input type="search" aria-label="搜索工具名称" placeholder="搜索工具名称" />
-                </label>
-            }
+            <h1>下载中心</h1>
+            <label class="search" hidden>
+                <i class="fas fa-search" aria-hidden="true"></i>
+                <input type="search" aria-label="搜索@(subject)名称" placeholder="搜索@(subject)名称" />
+            </label>
         </div>
-        @if (groups.Count == 0)
+        <nav class="catalog-tabs" aria-label="下载分类">
+            <a href="@Url.Action("Index", "Home")" aria-current="@(isModelPage ? null : "page")">
+                <i class="fas fa-toolbox" aria-hidden="true"></i>工具下载
+            </a>
+            <a href="@Url.Action("Models", "Home")" aria-current="@(isModelPage ? "page" : null)">
+                <i class="fas fa-cube" aria-hidden="true"></i>模型下载
+            </a>
+        </nav>
+        <p class="sync-status" role="status" hidden>暂时无法检查更新，稍后会自动重试。</p>
+        @if (ViewData["CatalogSource"] is "embedded" or "cached")
         {
-            <p class="empty-state">暂无可下载的工具。</p>
+            <p class="catalog-source" role="status">@(ViewData["CatalogSource"] is "embedded" ? "正在显示随包版本" : "正在显示上次同步的列表")，在线清单恢复后将自动更新。</p>
+        }
+        @if (unavailable)
+        {
+            <p class="empty-state" role="status">模型列表暂时无法访问，稍后会自动重试。</p>
+        }
+        else if (!hasItems)
+        {
+            <p class="empty-state" role="status">暂无可下载的@(subject)。</p>
+        }
+        else if (models != null)
+        {
+            <div class="catalog">
+                <div class="column-headings model-grid" aria-hidden="true">
+                    <span>模型名称</span>
+                    <span>下载链接</span>
+                </div>
+                @foreach (var item in models)
+                {
+                    <article class="model model-grid" data-name="@item.Name">
+                        <div class="tool-info">
+                            <span class="file-icon" aria-hidden="true">
+                                <svg viewBox="0 0 28 28" width="26" height="26" fill="none">
+                                    <path d="m14 2 10.8 6.05L14 14 3.2 8.05Z" fill="#66c6ae" />
+                                    <path d="M3.2 8.05 14 14v12L3.2 19.95Z" fill="#2b9d83" />
+                                    <path d="M24.8 8.05 14 14v12l10.8-6.05Z" fill="#0b7565" />
+                                    <path d="M2.8 7.9 14 14l11.2-6.1M14 14v12" stroke="#ebfbf6" stroke-width="1.4" stroke-linejoin="round" />
+                                </svg>
+                            </span>
+                            <h2>@item.Name</h2>
+                        </div>
+                        <a class="download" href="@item.Url" download aria-label="下载模型 @item.Name">
+                            <i class="fas fa-download" aria-hidden="true"></i>下载模型
+                        </a>
+                    </article>
+                }
+            </div>
         }
         else
         {
@@ -94,11 +141,14 @@
                     </article>
                 }
             </div>
-            <div class="empty-state" id="no-results" hidden>
-                <p>找不到符合条件的工具。</p>
+            <div class="notice" role="status"></div>
+        }
+        @if (hasItems)
+        {
+            <div class="empty-state" id="no-results" role="status" hidden>
+                <p>找不到符合条件的@(subject)。</p>
                 <button type="button" id="clear-filters">清除筛选</button>
             </div>
-            <div class="notice" role="status"></div>
         }
     </main>
 </body>

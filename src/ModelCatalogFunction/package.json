@@ -1,0 +1,14 @@
+{
+  "name": "tools-download-model-catalog",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" },
+  "dependencies": {
+    "@azure/functions": "^4.7.0",
+    "@azure/identity": "^4.10.0",
+    "@azure/data-tables": "^13.3.0",
+    "@azure/storage-blob": "^12.27.0"
+  }
+}

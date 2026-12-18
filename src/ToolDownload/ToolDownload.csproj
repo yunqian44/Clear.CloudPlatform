@@ -13,6 +13,8 @@
     <Compile Include="../WebUI/Controllers/HomeController.cs;../WebUI/Controllers/AttachmentController.cs"
              Link="Controllers/%(Filename)%(Extension)" />
     <Compile Include="../WebUI/Models/ToolDownloadItem.cs" Link="Models/%(Filename)%(Extension)" />
+    <Compile Include="../WebUI/Models/ModelDownloadItem.cs" Link="Models/%(Filename)%(Extension)" />
+    <Compile Include="../WebUI/Services/AzureModelCatalog.cs" Link="Services/%(Filename)%(Extension)" />
     <Compile Include="../WebUI/Services/IToolDownloadCatalog.cs;../WebUI/Services/AzureTool*.cs"
              Link="Services/%(Filename)%(Extension)" />
     <Content Include="../WebUI/Views/_ViewImports.cshtml" Link="Views/_ViewImports.cshtml" />

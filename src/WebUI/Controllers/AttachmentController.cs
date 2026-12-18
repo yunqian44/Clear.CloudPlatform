@@ -5,9 +5,23 @@ using Microsoft.AspNetCore.Mvc;
 namespace Clear.CloudPlatform.WebUI.Controllers;
 
 [ApiController]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/[controller]")]
-public class AttachmentController(IToolDownloadCatalog catalog) : ControllerBase
+public class AttachmentController(IToolDownloadCatalog catalog, AzureModelCatalog models) : ControllerBase
 {
+    [HttpGet("Models")]
+    public async Task<IActionResult> Models(CancellationToken cancellationToken)
+    {
+        var listing = await models.ListAsync(Url, cancellationToken);
+        Response.Headers["X-Model-Catalog"] = listing.Source;
+        if (listing.Source == "unavailable") return StatusCode(StatusCodes.Status503ServiceUnavailable);
+        return Ok(listing.Items);
+    }
+
+    [HttpGet("Models/{id}/download", Name = "DownloadModel")]
+    public Task<IActionResult> DownloadModel(string id, CancellationToken cancellationToken) =>
+        models.DownloadAsync(id, cancellationToken);
+
     [HttpGet("ToolsBlocks")]
     [ProducesResponseType(typeof(IReadOnlyList<ToolDownloadItem>), StatusCodes.Status200OK)]
     public async Task<IActionResult> ToolsBlocks(CancellationToken cancellationToken)
