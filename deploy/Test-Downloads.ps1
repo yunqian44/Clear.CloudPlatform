@@ -2,15 +2,27 @@
 [CmdletBinding()]
 param(
     [ValidateRange(1,65535)][int]$Port = 9005,
-    [ValidateRange(1,2100000000)][int]$Build = 13,
+    [ValidateRange(1,2100000000)][int]$Build,
     [switch]$Download
 )
 
 $ErrorActionPreference = 'Stop'
 $origin = "http://127.0.0.1:$Port"
-if ((Invoke-RestMethod "$origin/health" -TimeoutSec 30) -ne 'Healthy') { throw 'Unhealthy site.' }
-$items = Invoke-RestMethod "$origin/api/Attachment/ToolsBlocks" -TimeoutSec 30
-$files = @($items | Where-Object { $_.toolKey -ceq 'arinspect' -and $_.buildNumber -eq $Build })
+$health = (Invoke-RestMethod "$origin/health" -TimeoutSec 30).Trim()
+if ($health -ne 'Healthy') { throw 'Unhealthy site. Check connectivity to the download API.' }
+$items = Invoke-RestMethod "$origin/api/Attachment/ToolsBlocks" -TimeoutSec 30 -ResponseHeadersVariable toolHeaders
+$models = Invoke-RestMethod "$origin/api/Attachment/Models" -TimeoutSec 30 -ResponseHeadersVariable modelHeaders
+if ($toolHeaders['X-Tool-Catalog'] -cnotcontains 'function' -or $modelHeaders['X-Model-Catalog'] -cnotcontains 'function') {
+    throw 'Both download lists must use the live Azure Function.'
+}
+if ($models -isnot [array]) { throw 'Expected a model list.' }
+Write-Host "Both Azure Function endpoints are reachable. Found $($models.Count) models."
+$releases = @($items | Where-Object { $_.toolKey -ceq 'arinspect' })
+if (!$releases.Count) { throw 'No published ARInspect releases.' }
+if (!$PSBoundParameters.ContainsKey('Build')) {
+    $Build = ($releases | Measure-Object -Property buildNumber -Maximum).Maximum
+}
+$files = @($releases | Where-Object { $_.buildNumber -eq $Build })
 if ($files.Count -ne 2 -or $files.platform -cnotcontains 'iOS' -or $files.platform -cnotcontains 'Android' -or
     $files[0].version -cne $files[1].version) { throw "Missing ARInspect pair for build $Build." }
 $handler = [Net.Http.HttpClientHandler]::new()

@@ -7,7 +7,7 @@ namespace Clear.CloudPlatform.WebUI.Services;
 
 internal sealed class SqlToolDownloadCatalog(SqlServerDbContext database) : IToolDownloadCatalog
 {
-    public async Task<IReadOnlyList<ToolDownloadItem>> ListAsync(IUrlHelper url, CancellationToken cancellationToken)
+    public async Task<ToolListing> ListAsync(IUrlHelper url, CancellationToken cancellationToken)
     {
         var releases = await database.ToolReleases.AsNoTracking()
             .OrderBy(tool => tool.Name)
@@ -16,9 +16,10 @@ internal sealed class SqlToolDownloadCatalog(SqlServerDbContext database) : IToo
             .Select(tool => new { tool.Id, tool.Name, tool.Version, tool.FileName, SizeBytes = tool.Content.Length })
             .ToListAsync(cancellationToken);
 
-        return releases.Select(tool => new ToolDownloadItem(
+        var items = releases.Select(tool => new ToolDownloadItem(
             tool.Id, tool.Name, tool.Version, tool.FileName, tool.SizeBytes,
             url.RouteUrl("DownloadToolRelease", new { id = tool.Id })!, tool.Name)).ToList();
+        return new ToolListing(items, "sql");
     }
 
     public async Task<IActionResult> DownloadAsync(string? toolKey, string id, CancellationToken cancellationToken)

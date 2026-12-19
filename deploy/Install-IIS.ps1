@@ -1,9 +1,5 @@
-[CmdletBinding(DefaultParameterSetName = 'Azure')]
+[CmdletBinding()]
 param(
-    [Parameter(Mandatory, ParameterSetName = 'Emulator')][switch]$UseAzurite,
-    [Parameter(Mandatory, ParameterSetName = 'Azure')][guid]$TenantId,
-    [Parameter(Mandatory, ParameterSetName = 'Azure')][guid]$ClientId,
-    [Parameter(Mandatory, ParameterSetName = 'Azure')][string]$ClientCertificatePath,
     [string]$Source,
     [string]$SiteRoot = (Join-Path $env:SystemDrive 'inetpub\tool_download'),
     [ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$SiteName = 'tools-download',
@@ -20,14 +16,16 @@ if ($LogInstall) {
     $logFile = Join-Path $env:TEMP ('tools-download-iis-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
     Start-Transcript -Path $logFile -NoClobber | Out-Null
 }
-if (!$Source) { $Source = Join-Path $PSScriptRoot '..\artifacts\site' }
+if (!$Source) { $Source = Join-Path $PSScriptRoot '..\artifacts\site-function' }
+if (!(Test-Path -LiteralPath $Source -PathType Container)) {
+    throw 'Run Publish-Web.ps1 first or specify the current release with -Source.'
+}
 $sourcePath = (Resolve-Path -LiteralPath $Source).Path
 $root = [IO.Path]::GetFullPath($SiteRoot).TrimEnd('\')
 $ownerFile = Join-Path $root '.tool-download-site'
 $releaseParent = Join-Path $root 'releases'
 $isHttps = [bool]$HostName
 if ($isHttps -ne [bool]$HttpsCertificateThumbprint) { throw 'Specify both HostName and HttpsCertificateThumbprint for HTTPS.' }
-if ($UseAzurite -and $isHttps) { throw 'Azurite is restricted to a local loopback binding.' }
 if ($isHttps) {
     if ([Uri]::CheckHostName($HostName) -ne 'Dns' -or $HttpsCertificateThumbprint -notmatch '^[a-fA-F0-9]{40}$') {
         throw 'Expected a DNS host name and a certificate thumbprint.'
@@ -48,7 +46,7 @@ foreach ($file in 'ToolDownload.dll','ToolDownload.runtimeconfig.json','web.conf
     if (!(Test-Path -LiteralPath (Join-Path $sourcePath $file) -PathType Leaf)) { throw "Missing published file $file. Run Publish-Web.ps1 first." }
 }
 $unexpected = Get-ChildItem -LiteralPath $sourcePath -Recurse -Force | Where-Object {
-    $_.Attributes -band [IO.FileAttributes]::ReparsePoint -or $_.Name -match '^appsettings.*\.json$|\.(pfx|p12|pem|key|env)$'
+    $_.Attributes -band [IO.FileAttributes]::ReparsePoint -or $_.Name -match '^(appsettings.*|reader|identities|catalog\.v1)\.json$|^key-.*\.xml$|^Azure\.(Identity|Data\.Tables)\.dll$|\.(pfx|p12|pem|key|env)$'
 }
 if ($unexpected) { throw 'Use a clean publish directory without settings, certificates, or symbolic links.' }
 $config = [xml](Get-Content -LiteralPath (Join-Path $sourcePath 'web.config') -Raw)
@@ -63,27 +61,6 @@ if ($root -notmatch '^[a-zA-Z]:\\.' -or $root.StartsWith("$sourcePath\", 'Ordina
 $owned = Test-Path -LiteralPath $ownerFile -PathType Leaf
 if ((Test-Path -LiteralPath $root) -and (!$owned -or (Get-Content -LiteralPath $ownerFile -Raw).Trim() -ne $SiteName)) {
     throw 'The target directory already exists and does not belong to this site.'
-}
-
-$settings = @{
-    'ASPNETCORE_ENVIRONMENT' = 'Production'
-    'ToolStorage__AccountName' = 'toolsdownloadsa'
-    'ToolStorage__ContainerName' = 'tools'
-    'ToolStorage__TableName' = 'ToolReleases'
-}
-if ($UseAzurite) {
-    $settings['ToolStorage__TableConnectionString'] = 'UseDevelopmentStorage=true'
-    $settings['ToolStorage__BlobEndpoint'] = 'http://127.0.0.1:10000/devstoreaccount1'
-} else {
-    $reader = Get-Item -LiteralPath $ClientCertificatePath
-    if ($reader.PSIsContainer -or $reader.Extension -notin '.pfx','.p12','.pem' -or
-        $reader.FullName.StartsWith("$root\", 'OrdinalIgnoreCase') -or
-        $reader.FullName.StartsWith("$sourcePath\", 'OrdinalIgnoreCase')) {
-        throw 'The Entra client certificate must be a protected PFX or PEM outside the website and source.'
-    }
-    $settings['AZURE_TENANT_ID'] = $TenantId.ToString()
-    $settings['AZURE_CLIENT_ID'] = $ClientId.ToString()
-    $settings['AZURE_CLIENT_CERTIFICATE_PATH'] = $reader.FullName
 }
 
 # Pinned to the Microsoft .NET 10 release manifest. Check both the file hash and the signing chain.
@@ -101,7 +78,7 @@ if ($HostingBundlePath) {
     Assert-HostingBundle $HostingBundlePath
 }
 if ($CheckOnly) {
-    Write-Output "Publish and parameter checks passed. Binding $siteUrl. Site and app pool $SiteName."
+    Write-Output "Publish and parameter checks passed. Binding $siteUrl. Site and app pool $SiteName. Storage was not contacted."
     return
 }
 if (![Environment]::Is64BitProcess -or $PSVersionTable.PSEdition -ne 'Desktop' -or
@@ -179,20 +156,9 @@ try {
 $target = Join-Path $releaseParent ([guid]::NewGuid().ToString('N'))
 New-Item -Path $target -ItemType Directory -Force | Out-Null
 Get-ChildItem -LiteralPath $sourcePath -Force | Copy-Item -Destination $target -Recurse
-$variables = $aspNetCore.AppendChild($config.CreateElement('environmentVariables'))
-foreach ($entry in $settings.GetEnumerator()) {
-    $variable = $variables.AppendChild($config.CreateElement('environmentVariable'))
-    $variable.SetAttribute('name', $entry.Key)
-    $variable.SetAttribute('value', $entry.Value)
-}
-$config.Save((Join-Path $target 'web.config'))
 $poolAccount = "IIS AppPool\$SiteName"
 & icacls.exe $target /grant:r "$($poolAccount):(OI)(CI)RX" | Out-Null
 if ($LASTEXITCODE) { throw 'Could not grant read access to the site.' }
-if (!$UseAzurite) {
-    & icacls.exe $reader.FullName /grant:r "$($poolAccount):R" | Out-Null
-    if ($LASTEXITCODE) { throw 'Could not grant access to the reader certificate.' }
-}
 
 $manager = New-Object Microsoft.Web.Administration.ServerManager
 try {
@@ -226,5 +192,5 @@ try {
     $site = $manager.Sites[$SiteName]
     if ($site.State -eq 'Stopped') { $site.Start() | Out-Null }
 } finally { $manager.Dispose() }
-Write-Output "IIS site configured at $siteUrl. Health endpoint $siteUrl/health."
+Write-Output "IIS site configured at $siteUrl. Check $siteUrl/health and both download tabs to verify access to the download API."
 if ($LogInstall) { Stop-Transcript | Out-Null }

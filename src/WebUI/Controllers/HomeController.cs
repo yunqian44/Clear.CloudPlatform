@@ -14,36 +14,54 @@ public class HomeController(IToolDownloadCatalog catalog, AzureModelCatalog mode
 
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
-        IReadOnlyList<ToolDownloadItem> listing;
-        var source = string.Empty;
+        ToolListing listing;
         try
         {
             listing = await catalog.ListAsync(Url, cancellationToken);
         }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested &&
-            ex is Azure.RequestFailedException or Azure.Identity.AuthenticationFailedException or
-                HttpRequestException or IOException or InvalidDataException or JsonException or
-                OperationCanceledException or System.Data.Common.DbException)
+        catch (Exception ex) when (IsReadFailure(ex, cancellationToken))
         {
             // The independent model catalog must remain reachable even if the tool source fails.
-            logger.LogWarning("Tool listing unavailable ({Reason}). Keeping download navigation visible.", ex.GetType().Name);
-            Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-            listing = [];
-            source = "unavailable";
+            ReportUnavailable("Tool", ex);
+            listing = new ToolListing([], "unavailable");
         }
-        if (IsCurrent(listing, source)) return StatusCode(StatusCodes.Status304NotModified);
-        return View(listing);
+        Response.Headers["X-Tool-Catalog"] = listing.Source;
+        if (IsCurrent(listing, listing.Source)) return StatusCode(StatusCodes.Status304NotModified);
+        return View(listing.Items);
     }
 
     [HttpGet("/models")]
     public async Task<IActionResult> Models(CancellationToken cancellationToken)
     {
-        var listing = await models.ListAsync(Url, cancellationToken);
+        ModelListing listing;
+        try
+        {
+            listing = await models.ListAsync(Url, cancellationToken);
+        }
+        catch (Exception ex) when (IsReadFailure(ex, cancellationToken))
+        {
+            ReportUnavailable("Model", ex);
+            listing = new ModelListing([], "unavailable");
+        }
         Response.Headers["X-Model-Catalog"] = listing.Source;
         if (IsCurrent(listing, listing.Source)) return StatusCode(StatusCodes.Status304NotModified);
         ViewData["Models"] = listing.Items;
         return View("Index", Array.Empty<ToolDownloadItem>());
     }
+
+    private void ReportUnavailable(string subject, Exception error)
+    {
+        // Include the service error code for troubleshooting without logging access tokens or URLs.
+        var reason = error is HttpRequestException { StatusCode: { } status }
+            ? $"HTTP {(int)status}" : error.GetType().Name;
+        logger.LogWarning("{Subject} listing unavailable ({Reason}). Keeping download navigation visible.", subject, reason);
+        Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+    }
+
+    private static bool IsReadFailure(Exception ex, CancellationToken cancellationToken) =>
+        !cancellationToken.IsCancellationRequested &&
+        ex is HttpRequestException or IOException or InvalidDataException or JsonException or
+            OperationCanceledException or System.Data.Common.DbException;
 
     private bool IsCurrent(object listing, string source)
     {

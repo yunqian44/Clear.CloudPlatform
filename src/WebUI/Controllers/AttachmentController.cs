@@ -14,7 +14,6 @@ public class AttachmentController(IToolDownloadCatalog catalog, AzureModelCatalo
     {
         var listing = await models.ListAsync(Url, cancellationToken);
         Response.Headers["X-Model-Catalog"] = listing.Source;
-        if (listing.Source == "unavailable") return StatusCode(StatusCodes.Status503ServiceUnavailable);
         return Ok(listing.Items);
     }
 
@@ -26,7 +25,9 @@ public class AttachmentController(IToolDownloadCatalog catalog, AzureModelCatalo
     [ProducesResponseType(typeof(IReadOnlyList<ToolDownloadItem>), StatusCodes.Status200OK)]
     public async Task<IActionResult> ToolsBlocks(CancellationToken cancellationToken)
     {
-        return Ok(await catalog.ListAsync(Url, cancellationToken));
+        var listing = await catalog.ListAsync(Url, cancellationToken);
+        Response.Headers["X-Tool-Catalog"] = listing.Source;
+        return Ok(listing.Items);
     }
 
     [HttpGet("ToolsBlocks/{id:guid}/download", Name = "DownloadToolRelease")]

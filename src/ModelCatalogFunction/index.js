@@ -25,11 +25,11 @@ app.timer('SyncModelCatalog', {
         try {
             clients ??= createClients();
             const counts = await reconcile(makeStore(clients.container, clients.table));
-            context.log('Model catalog synchronized', counts);
+            context.log('ModelDownloads table synchronized', counts);
         } catch (error) {
             // SDK errors can contain file names and request information. Rethrow only the status.
             const status = Number.isInteger(error?.statusCode) ? error.statusCode : 'failed';
-            throw new Error('Model catalog synchronization failed (status ' + status + ')');
+            throw new Error('ModelDownloads table synchronization failed (status ' + status + ')');
         }
     }
 });

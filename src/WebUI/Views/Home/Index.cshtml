@@ -62,10 +62,6 @@
             </a>
         </nav>
         <p class="sync-status" role="status" hidden>暂时无法检查更新，稍后会自动重试。</p>
-        @if (ViewData["CatalogSource"] is "embedded" or "cached")
-        {
-            <p class="catalog-source" role="status">@(ViewData["CatalogSource"] is "embedded" ? "正在显示随包版本" : "正在显示上次同步的列表")，在线清单恢复后将自动更新。</p>
-        }
         @if (unavailable)
         {
             <p class="empty-state" role="status">@(subject)列表暂时无法访问，稍后会自动重试。</p>

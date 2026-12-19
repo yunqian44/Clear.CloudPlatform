@@ -4,31 +4,19 @@ namespace Clear.CloudPlatform.WebUI;
 
 public static class WebApplicationExtensions
 {
-    public static async Task<StartupInitResult> InitStartUp(this IHost host)
+    public static async Task<bool> TryInitializeSqlAsync(this WebApplication app)
     {
-        using var scope = host.Services.CreateScope();
-        var services = scope.ServiceProvider;
-        var context = services.GetService<SqlServerDbContext>();
-        if (context is null) return StartupInitResult.None;
+        await using var scope = app.Services.CreateAsyncScope();
         try
         {
-            var environment = services.GetRequiredService<IWebHostEnvironment>();
-            await ToolReleaseDatabase.InitializeAsync(context, environment.IsDevelopment());
-            return StartupInitResult.None;
+            var context = scope.ServiceProvider.GetRequiredService<SqlServerDbContext>();
+            await ToolReleaseDatabase.InitializeAsync(context, app.Environment.IsDevelopment());
+            return true;
         }
         catch (Exception ex)
         {
-            services.GetRequiredService<ILogger<Program>>().LogError(ex, "Could not initialize the tools database.");
-            return await context.Database.CanConnectAsync()
-                ? StartupInitResult.DatabaseSetupFail
-                : StartupInitResult.DatabaseConnectionFail;
+            app.Logger.LogError(ex, "Could not initialize the SQL Server tools database.");
+            return false;
         }
     }
-}
-
-public enum StartupInitResult
-{
-    None = 0,
-    DatabaseConnectionFail = 1,
-    DatabaseSetupFail = 2
 }

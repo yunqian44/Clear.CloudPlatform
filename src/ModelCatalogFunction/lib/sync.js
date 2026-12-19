@@ -2,7 +2,6 @@
 
 const { createHash } = require('node:crypto');
 
-const MAX_CATALOG_BYTES = 4 * 1024 * 1024;
 const MODEL_EXTENSIONS = new Set([
     'arpkg', 'glb', 'gltf', 'obj', 'stl', 'fbx', 'ply', '3mf', '3ds', 'dae',
     'usd', 'usda', 'usdc', 'usdz', 'blend', 'skp', '3dm', 'x3d', 'wrl',
@@ -29,7 +28,7 @@ function validETag(etag) {
         !/[\p{Cc}\p{Cs}]/u.test(etag);
 }
 
-function catalogItems(blobs) {
+function modelItems(blobs) {
     if (!Array.isArray(blobs)) throw new Error('Missing blob listing');
     const items = [];
     const paths = new Set();
@@ -53,16 +52,8 @@ function catalogItems(blobs) {
 }
 
 async function reconcile(store) {
-    // Read the version first, so another publisher cannot be overwritten with an older snapshot.
-    const previous = await store.readCatalog();
-    if (previous !== null && (typeof previous?.text !== 'string' || !validETag(previous.etag)))
-        throw new Error('Invalid catalog read');
-    const items = catalogItems(await store.listBlobs());
-    const text = JSON.stringify({ schema: 1, items });
-    if (Buffer.byteLength(text, 'utf8') > MAX_CATALOG_BYTES)
-        throw new Error('Model catalog exceeds 4 MiB');
-
     // The adapter must enumerate every page or throw. No writes until both lists are complete.
+    const items = modelItems(await store.listBlobs());
     const rows = await store.listRows();
     if (!Array.isArray(rows)) throw new Error('Missing model rows');
     const existing = new Map();
@@ -81,12 +72,10 @@ async function reconcile(store) {
         existing.delete(rowKey);
     }
 
-    // Keep the last published list available if a table batch fails. The next run repairs any drift.
+    // Upsert before removing obsolete keys. A retry reconciles only the outstanding changes.
     if (changes.length) await store.upsertRows(changes);
     if (existing.size) await store.deleteRows([...existing.keys()]);
-    const catalogUpdated = previous?.text !== text;
-    if (catalogUpdated) await store.writeCatalog(text, previous?.etag ?? null);
-    return { items: items.length, upserted: changes.length, deleted: existing.size, catalogUpdated };
+    return { items: items.length, upserted: changes.length, deleted: existing.size };
 }
 
 module.exports = { reconcile };

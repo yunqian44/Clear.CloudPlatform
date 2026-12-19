@@ -86,7 +86,9 @@
                 warning.hidden = true;
                 return;
             }
-            if (!response.ok) throw new Error("Catalog unavailable");
+            // A failed table read renders the same navigation with an unavailable state.
+            // Replace stale download links with that state and keep polling for recovery.
+            if (!response.ok && response.status !== 503) throw new Error("Catalog unavailable");
             const page = new DOMParser().parseFromString(await response.text(), "text/html");
             const next = page.querySelector("main[data-catalog-revision]");
             if (!next) throw new Error("Missing catalog");

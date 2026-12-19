@@ -30,8 +30,6 @@ main { padding-block: 41px 48px; }
 .catalog-tabs a:hover, .catalog-tabs a[aria-current="page"] { color: var(--green); }
 .catalog-tabs a[aria-current="page"]::after { content: ""; position: absolute; inset: auto 0 -1px; height: 3px; background: #0a826c; border-radius: 3px 3px 0 0; }
 .sync-status { margin: 0 0 16px; color: #85530a; font-size: .94rem; }
-.catalog-source { margin: -6px 0 18px; color: var(--muted); font-size: .875rem; }
-.sync-status:not([hidden]) + .catalog-source { display: none; }
 h1 { font-size: 36px; line-height: 1.3; letter-spacing: -.025em; }
 .search { display: flex; align-items: center; gap: 10px; padding-inline: 15px; width: 310px; border: 1px solid #c9d7de; border-radius: 8px; background: white; }
 .search i { color: var(--muted); font-size: 14px; }

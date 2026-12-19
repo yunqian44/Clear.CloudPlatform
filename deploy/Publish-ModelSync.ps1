@@ -32,6 +32,7 @@ try {
     } finally { $stream.Dispose() }
 } finally { Pop-Location }
 if ($PackageOnly) { Write-Output $zip; return }
+Write-Warning 'This function updates ModelDownloads only. Upgrade all websites to read the table before deploying this version.'
 $workload = & $AzureCli functionapp show -g $Group -n $App --query tags.workload -o tsv --only-show-errors
 if ($LASTEXITCODE -ne 0 -or $workload -ne 'tools-download-model-sync') { throw 'Unexpected Azure deployment target.' }
 & $AzureCli functionapp deployment source config-zip --build-remote false -g $Group -n $App --src $zip --timeout 300 --only-show-errors -o none

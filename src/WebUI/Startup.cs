@@ -9,29 +9,29 @@ namespace Clear.CloudPlatform.WebUI;
 
 public class Startup(IConfiguration configuration)
 {
-    private readonly bool _useAzure = configuration["ToolStorage:Provider"] switch
+    // Older Visual Studio publishes contain a LocalDB connection but no provider.
+    // Only an explicit opt-in may enable database creation and schema updates.
+    private readonly bool _useAzure = configuration["ToolStorage:Provider"]?.Trim() switch
     {
-        "AzureStorage" => true,
-        null or "SqlServer" => false,
+        null or "" or "AzureStorage" => true,
+        "SqlServer" => false,
         _ => throw new InvalidOperationException("ToolStorage:Provider must be AzureStorage or SqlServer.")
     };
 
     public void ConfigureServices(IServiceCollection services)
     {
-        services.AddModelDownloads();
         if (_useAzure)
         {
-            AzureToolStorage.Register(services, configuration);
-        }
-        else
-        {
-            services.AddSqlServerStorage(configuration.GetConnectionString("ToolBlockDatabase")
-                ?? throw new InvalidOperationException("ConnectionStrings:ToolBlockDatabase is required."));
-            services.AddScoped<IToolDownloadCatalog, SqlToolDownloadCatalog>();
-            services.AddHealthChecks().AddDbContextCheck<SqlServerDbContext>();
+            services.AddAzureDownloads(configuration);
+            return;
         }
 
-        var useIdentity = !_useAzure && !string.IsNullOrWhiteSpace(configuration["Authentication:AzureAd:ClientId"]);
+        services.AddSqlServerStorage(configuration.GetConnectionString("ToolBlockDatabase")
+            ?? throw new InvalidOperationException("ConnectionStrings:ToolBlockDatabase is required for SqlServer."));
+        services.AddScoped<IToolDownloadCatalog, SqlToolDownloadCatalog>();
+        AzureToolStorage.Register(services, configuration, modelsOnly: true);
+        services.AddHealthChecks().AddDbContextCheck<SqlServerDbContext>();
+        var useIdentity = !string.IsNullOrWhiteSpace(configuration["Authentication:AzureAd:ClientId"]);
         if (useIdentity)
         {
             services.AddMediatR(typeof(Startup));
@@ -51,9 +51,16 @@ public class Startup(IConfiguration configuration)
         services.AddRazorPages();
     }
 
-    public void Configure(IApplicationBuilder app, IWebHostEnvironment env)
+    public async Task ConfigureAsync(WebApplication app)
     {
-        if (env.IsDevelopment())
+        if (_useAzure)
+        {
+            app.UseAzureDownloads();
+            return;
+        }
+
+        var initialized = await app.TryInitializeSqlAsync();
+        if (app.Environment.IsDevelopment())
         {
             app.UseDeveloperExceptionPage();
         }
@@ -69,15 +76,13 @@ public class Startup(IConfiguration configuration)
         app.UseRouting();
         app.UseAuthentication();
         app.UseAuthorization();
-        app.UseEndpoints(endpoints =>
+        app.MapRazorPages();
+        if (!initialized)
         {
-            endpoints.MapRazorPages();
-            if (Program.InitResult != StartupInitResult.None)
-            {
-                endpoints.MapGet("/", () => Results.Problem("Tool database initialization failed.", statusCode: 503));
-                return;
-            }
-            endpoints.MapControllerRoute("default", "{controller=home}/{action=Index}/{id?}");
-        });
+            app.MapGet("/", () => Results.Problem("SQL Server 工具库初始化失败。请联系管理员检查数据库配置。",
+                statusCode: StatusCodes.Status503ServiceUnavailable));
+            return;
+        }
+        app.MapDefaultControllerRoute();
     }
 }

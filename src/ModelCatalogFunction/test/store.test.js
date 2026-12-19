@@ -2,7 +2,6 @@
 
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
-const { Readable } = require('node:stream');
 const test = require('node:test');
 const { makeStore } = require('../lib/store');
 const { reconcile } = require('../lib/sync');
@@ -11,17 +10,8 @@ function fixture() {
     const client = {
         blobs: [],
         entities: [],
-        uploads: [],
         batches: [],
-        getBlockBlobClient(path) {
-            assert.equal(path, 'catalog/v1.json');
-            return this;
-        },
-        async download() { throw { statusCode: 404, code: 'BlobNotFound' }; },
-        async upload(body, length, options) {
-            assert.equal(length, body.length);
-            this.uploads.push({ text: body.toString('utf8'), ...options });
-        },
+        // The container exposes listing only. Reconciliation cannot open, change or delete blobs.
         async *listBlobsFlat() { yield* this.blobs; },
         async *listEntities({ queryOptions }) {
             assert.equal(queryOptions.filter, "PartitionKey eq 'model'");
@@ -39,38 +29,34 @@ function managedRow(BlobName) {
     return { partitionKey: 'model', BlobName, rowKey: createHash('sha256').update(BlobName).digest('hex') };
 }
 
-test('list only complete nonempty models, publish JSON conditionally using byte length', async () => {
+test('sync only complete nonempty models using blob metadata alone', async () => {
     const { client, store } = fixture();
     client.blobs = [
         { name: '夹具.glb', properties: { contentLength: 100, etag: '"1"' } },
         { name: 'empty.zip', properties: { contentLength: 0, etag: '"2"' } },
-        { name: 'copy.glb', properties: { contentLength: 35, copyStatus: 'pending', etag: '"3"' } }
+        { name: 'copy.glb', properties: { contentLength: 35, copyStatus: 'pending', etag: '"3"' } },
+        { name: 'catalog/old.glb', properties: { contentLength: 100, etag: '"4"' } },
+        { name: 'catalog/v1.json', properties: { contentLength: 10_000_000, etag: '"5"' } }
     ];
     await reconcile(store);
-    assert.equal(client.batches.length, 1);
-    assert.equal(client.batches[0][0][0], 'upsert');
-    assert.equal(client.batches[0][0][2], 'Replace');
-    assert.deepEqual(client.uploads, [{
-        text: JSON.stringify({ schema: 1, items: [{ name: '夹具', blobName: '夹具.glb', etag: '"1"' }] }),
-        conditions: { ifNoneMatch: '*' },
-        blobHTTPHeaders: { blobContentType: 'application/json', blobCacheControl: 'no-store' }
-    }]);
+    assert.deepEqual(client.batches, [[['upsert', {
+        ...managedRow('夹具.glb'), ModelName: '夹具', BlobETag: '"1"'
+    }, 'Replace']]]);
 });
 
-test('carry forward the exact catalog ETag and propagate failed preconditions', async () => {
-    const { client, store } = fixture();
-    const contents = Buffer.from('{"schema":1,"items":[]}');
-    client.download = async () => ({
-        readableStreamBody: Readable.from([contents]), etag: '"etag"', contentLength: contents.length
-    });
-    await reconcile(store);
-    assert.equal(client.uploads.length, 0);
-    client.blobs.push({ name: 'new.zip', properties: { contentLength: 2, etag: '"2"' } });
-    client.upload = async (_body, _size, options) => {
-        assert.deepEqual(options.conditions, { ifMatch: '"etag"' });
-        throw new Error('Precondition failed');
-    };
-    await assert.rejects(reconcile(store), /Precondition failed/);
+test('a failed continuation in either listing prevents all writes', async () => {
+    for (const listing of ['listBlobsFlat', 'listEntities']) {
+        const { client, store } = fixture();
+        client.blobs = [{ name: 'new.zip', properties: { contentLength: 2, etag: '"2"' } }];
+        client.entities = [managedRow('old.glb')];
+        const firstPage = client[listing].bind(client);
+        client[listing] = async function* (...args) {
+            yield* firstPage(...args);
+            throw new Error('Next page failed');
+        };
+        await assert.rejects(reconcile(store), /Next page failed/);
+        assert.deepEqual(client.batches, []);
+    }
 });
 
 test('respect manual rows, other partitions, unrelated SHA keys and transaction boundaries', async () => {
@@ -91,14 +77,16 @@ test('respect manual rows, other partitions, unrelated SHA keys and transaction 
     await assert.rejects(store.upsertRows([{ ...managedRow('x'), partitionKey: 'manual' }]), /unmanaged/);
 });
 
-test('incomplete batches or ambiguous storage failures do not overwrite a published catalog', async () => {
+test('incomplete upserts abort before deletion and ambiguous blob metadata fails closed', async () => {
     const { client, store } = fixture();
     client.entities = [managedRow('old.glb')];
-    client.submitTransaction = async () => ({ subResponses: [{ status: 409 }] });
+    client.blobs = [{ name: 'new.zip', properties: { contentLength: 2, etag: '"2"' } }];
+    client.submitTransaction = async batch => {
+        client.batches.push(batch);
+        return { subResponses: [{ status: 409 }] };
+    };
     await assert.rejects(reconcile(store), /transaction/);
     client.blobs = [{ name: 'x.zip', properties: {} }];
     await assert.rejects(reconcile(store), /length/);
-    client.download = async () => { throw Object.assign(new Error('no container'), { statusCode: 404 }); };
-    await assert.rejects(reconcile(store), /no container/);
-    assert.equal(client.uploads.length, 0);
+    assert.deepEqual(client.batches.flat().map(action => action[0]), ['upsert']);
 });

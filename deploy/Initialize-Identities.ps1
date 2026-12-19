@@ -11,7 +11,8 @@ $subscription = [guid]$Storage.SubscriptionId
 $tenant = [guid]$Storage.TenantId
 $scope = "/subscriptions/$subscription/resourceGroups/rg-tools-download/providers/Microsoft.Storage/storageAccounts/toolsdownloadsa"
 if ($Storage.ContainerScope -ne "$scope/blobServices/default/containers/tools" -or
-    $Storage.TableScope -ne "$scope/tableServices/default/tables/ToolReleases") {
+    $Storage.TableScope -ne "$scope/tableServices/default/tables/ToolReleases" -or
+    $Storage.ModelTableScope -ne "$scope/tableServices/default/tables/ModelDownloads") {
     throw 'Unexpected resource scope. Pass the result of Initialize-Storage.ps1.'
 }
 function Invoke-IdentityAz {
@@ -24,7 +25,7 @@ if ($active.id -ne $subscription -or $active.tenantId -ne $tenant) {
     throw 'Select the target subscription in Azure CLI first.'
 }
 
-# Private certificate and deployment state stay outside the website and source tree.
+# Publisher deployment state stay outside the website and source tree.
 $folder = Join-Path $env:LOCALAPPDATA "ToolDownload\$subscription"
 if (!(Test-Path -LiteralPath $folder)) {
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
@@ -34,7 +35,7 @@ if (!(Test-Path -LiteralPath $folder)) {
 }
 $acl = Get-Acl -LiteralPath $folder
 if (!$acl.AreAccessRulesProtected -or (Get-Item -LiteralPath $folder).Attributes -band [IO.FileAttributes]::ReparsePoint) {
-    throw 'A private local certificate directory is required.'
+    throw 'A protected local deployment directory is required.'
 }
 
 function Get-DownloadIdentity([string]$Name) {
@@ -90,38 +91,9 @@ Grant-DownloadRole $publisher 'Storage Blob Data Contributor' $Storage.Container
 Grant-DownloadRole $publisher 'Storage Table Data Contributor' $Storage.TableScope
 Write-Host 'GitHub publisher configured for tools and ToolReleases.'
 
-$reader = Get-DownloadIdentity 'toolsdownloadsa-table-reader'
-$pem = Join-Path $folder 'reader.pem'
-$publicCert = Join-Path $folder 'reader-public.pem'
-if (!(Test-Path -LiteralPath $pem)) {
-    $rsa = [Security.Cryptography.RSA]::Create(3072)
-    try {
-        $request = [Security.Cryptography.X509Certificates.CertificateRequest]::new(
-            'CN=toolsdownloadsa-table-reader', $rsa, [Security.Cryptography.HashAlgorithmName]::SHA256,
-            [Security.Cryptography.RSASignaturePadding]::Pkcs1)
-        $now = [DateTimeOffset]::UtcNow
-        $certificate = $request.CreateSelfSigned($now.AddMinutes(-10), $now.AddYears(1))
-        [IO.File]::WriteAllText($pem, $certificate.ExportCertificatePem() + "`n" + $rsa.ExportPkcs8PrivateKeyPem())
-        $certificate.Dispose()
-    } finally { $rsa.Dispose() }
+# Website servers now call an anonymous read API. Its managed identity is provisioned separately.
+[pscustomobject]@{
+    TenantId = $tenant
+    SubscriptionId = $subscription
+    PublisherClientId = $publisher.appId
 }
-$cert = [Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPemFile($pem)
-try {
-    if (!$cert.HasPrivateKey -or $cert.NotAfter -lt (Get-Date).AddDays(7)) { throw 'Rotate the reader certificate.' }
-    $keys = Invoke-IdentityAz ad app credential list --id $reader.appId --cert
-    # CLI displays the SHA-1 identifier as hex. Graph can return the same bytes as Base64.
-    $encoded = [Convert]::ToBase64String($cert.GetCertHash())
-    if ($keys.customKeyIdentifier -notcontains $cert.Thumbprint -and $keys.customKeyIdentifier -cnotcontains $encoded) {
-        [IO.File]::WriteAllText($publicCert, $cert.ExportCertificatePem())
-        $null = Invoke-IdentityAz ad app credential reset --append --id $reader.appId --cert "@$publicCert"
-    }
-    Grant-DownloadRole $reader 'Storage Table Data Reader' $Storage.TableScope
-    [pscustomobject]@{
-        TenantId = $tenant
-        SubscriptionId = $subscription
-        PublisherClientId = $publisher.appId
-        ClientId = $reader.appId
-        ClientCertificatePath = $pem
-        CertificateExpires = $cert.NotAfter
-    }
-} finally { $cert.Dispose() }

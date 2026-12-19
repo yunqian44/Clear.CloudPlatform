@@ -9,8 +9,6 @@
 
   <!-- Share the download UI and catalog without shipping the SQL/identity application or its settings. -->
   <ItemGroup>
-    <PackageReference Include="Azure.Data.Tables" Version="12.13.0" />
-    <PackageReference Include="Azure.Identity" Version="1.21.0" />
     <Compile Include="../WebUI/Controllers/HomeController.cs;../WebUI/Controllers/AttachmentController.cs"
              Link="Controllers/%(Filename)%(Extension)" />
     <Compile Include="../WebUI/Models/ToolDownloadItem.cs" Link="Models/%(Filename)%(Extension)" />

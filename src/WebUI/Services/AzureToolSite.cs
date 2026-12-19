@@ -21,7 +21,6 @@ internal static class AzureToolSite
 
     public static void AddAzureDownloads(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddModelDownloads();
         AzureToolStorage.Register(services, configuration);
         services.AddControllersWithViews(options => options.Conventions.Add(new DownloadControllersOnly()));
     }
@@ -32,7 +31,8 @@ internal static class AzureToolSite
         {
             context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
             context.Response.ContentType = "text/plain; charset=utf-8";
-            await context.Response.WriteAsync("工具目录暂时无法访问，请联系管理员检查下载清单和网络。");
+            context.Response.Headers.CacheControl = "no-store";
+            await context.Response.WriteAsync("下载服务暂时无法访问，请联系管理员检查下载查询接口和网络。");
         }));
         app.UseHttpsRedirection();
         app.UseStaticFiles();

@@ -57,19 +57,23 @@ if (-not $tools.Count) {
     $null = Invoke-StorageAz storage container-rm create --storage-account $accountName --name tools `
         --resource-group $storage.resourceGroup --subscription $subId --public-access blob
 }
-$tableScope = "$($storage.id)/tableServices/default/tables/ToolReleases"
 $containerScope = "$($storage.id)/blobServices/default/containers/tools"
+$tableRoot = "$($storage.id)/tableServices/default/tables"
 $tables = Invoke-StorageAz rest --method get --url "$base/tableServices/default/tables?$version"
-if ($tables.nextLink) { throw 'Review all existing tables before creating ToolReleases.' }
-if (-not ($tables.value | Where-Object name -eq 'ToolReleases')) {
-    $null = Invoke-StorageAz rest --method put --url "https://management.azure.com/${tableScope}?$version" --body '{}'
+if ($tables.nextLink) { throw 'Review all existing tables before creating download tables.' }
+foreach ($tableName in 'ToolReleases','ModelDownloads') {
+    $tableUrl = "https://management.azure.com$tableRoot/${tableName}?$version"
+    if (-not ($tables.value | Where-Object name -eq $tableName)) {
+        $null = Invoke-StorageAz rest --method put --url $tableUrl --body '{}'
+    }
+    $null = Invoke-StorageAz rest --method get --url $tableUrl
 }
-$container = Invoke-StorageAz rest --method get --url "https://management.azure.com/${containerScope}?$version"
+$container = Invoke-StorageAz rest --method get --url "https://management.azure.com${containerScope}?$version"
 if ($container.properties.publicAccess -ne 'Blob') { throw 'Anonymous blob-only access was not applied.' }
-$null = Invoke-StorageAz rest --method get --url "https://management.azure.com/${tableScope}?$version"
 [pscustomobject]@{
     TenantId = $subscriptionInfo.tenantId
     SubscriptionId = $subId
-    TableScope = $tableScope
+    TableScope = "$tableRoot/ToolReleases"
+    ModelTableScope = "$tableRoot/ModelDownloads"
     ContainerScope = $containerScope
 }

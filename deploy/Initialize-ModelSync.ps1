@@ -50,7 +50,12 @@ function Get-ManagedResource([string]$Path,[string]$Api,$Payload) {
 function Set-ModelDataRole([string]$Target,[string]$Principal,[string]$Role,[string]$Kind='ServicePrincipal') {
     if (!$Principal) { throw 'A valid principal is required.' }
     $list = Invoke-ModelArm "$Target/providers/Microsoft.Authorization/roleAssignments" '2022-04-01'
-    if ($list.value | Where-Object { $_.properties.principalId -eq $Principal -and $_.properties.roleDefinitionId.EndsWith($roles[$Role]) }) { return }
+    $granted = $list.value | Where-Object { $_.properties.principalId -eq $Principal } |
+        ForEach-Object { $_.properties.roleDefinitionId.Split('/')[-1] }
+    if ($granted -contains $roles[$Role]) { return }
+    # Legacy sync identities may already have write access. Leave their assignments intact.
+    if ($Role -eq 'Storage Blob Data Reader' -and
+        ($granted -contains $roles['Storage Blob Data Contributor'] -or $granted -contains $roles['Storage Blob Data Owner'])) { return }
     $hash = [Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes("$Target|$Principal|$Role".ToLowerInvariant()))
     $key = [Guid]::new([byte[]]$hash[0..15])
     $props = @{ principalId = $Principal; principalType = $Kind; roleDefinitionId = "$sub/providers/Microsoft.Authorization/roleDefinitions/$($roles[$Role])" }
@@ -58,6 +63,7 @@ function Set-ModelDataRole([string]$Target,[string]$Principal,[string]$Role,[str
     Write-Host "Assigned $Role on $($Target.Split('/')[-1]) to $Kind"
 }
 $roles = @{
+    'Storage Blob Data Reader' = '2a2b9908-6ea1-4ae2-8e65-a410df84e7d1'
     'Storage Blob Data Contributor' = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
     'Storage Blob Data Owner' = 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'
     'Storage Table Data Contributor' = '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
@@ -87,7 +93,7 @@ if (!(Invoke-ModelArm $table $storageApi)) {
 }
 $id = Get-ManagedResource $identity '2023-01-31' @{location=$location;tags=$tags}
 $pidObject = $id.properties.principalId
-Set-ModelDataRole $models $pidObject 'Storage Blob Data Contributor'
+Set-ModelDataRole $models $pidObject 'Storage Blob Data Reader'
 Set-ModelDataRole $table $pidObject 'Storage Table Data Contributor'
 foreach ($name in 'azure-webjobs-hosts','azure-webjobs-secrets') {
     Set-ModelDataRole "$sa/blobServices/default/containers/$name" $pidObject 'Storage Blob Data Owner'
